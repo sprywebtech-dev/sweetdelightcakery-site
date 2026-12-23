@@ -1,0 +1,40 @@
+---
+import Icon from '../ui/Icon.astro';
+import { SITE } from '../../data/site';
+---
+<footer class="footer">
+  <div class="container footer__inner">
+    <p>© <span data-current-year>{new Date().getFullYear()}</span> {SITE.legalName}</p>
+    <ul class="footer__contact">
+      <li><a href={SITE.phoneHref}><Icon name="phone" size={20} />{SITE.phone}</a></li>
+      <li><a href={`mailto:${SITE.email}`}><Icon name="envelope" size={20} />{SITE.email}</a></li>
+    </ul>
+    <div class="footer__social">
+      <p>Follow Us</p>
+      <div class="footer__icons">
+        <a href={SITE.facebook} target="_blank" rel="noopener" aria-label="Facebook"><Icon name="facebook" size={20} /></a>
+        <a href={SITE.instagram} target="_blank" rel="noopener" aria-label="Instagram"><Icon name="instagram" size={20} /></a>
+      </div>
+      <p>{SITE.instagramHandle}</p>
+    </div>
+  </div>
+</footer>
+<script is:inline>
+  // The year is set at build time; this keeps it current between rebuilds.
+  document.querySelectorAll('[data-current-year]').forEach((el) => (el.textContent = new Date().getFullYear()));
+</script>
+
+<style>
+  .footer { background: #333; color: var(--color-light); }
+  .footer__inner { display: flex; align-items: center; justify-content: space-between; padding-block: 15px; }
+  p { margin: 0; }
+  .footer__contact { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 0; padding: 0; list-style: none; }
+  .footer__contact a { display: flex; align-items: center; gap: 8px; color: inherit; font-size: 14px; font-weight: 500; text-decoration: none; }
+  .footer__social { display: flex; align-items: center; gap: 15px; }
+  .footer__icons { display: flex; gap: 12px; }
+  .footer__icons a { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 4px; background: var(--color-light); color: var(--color-ink); transition: transform var(--transition), opacity var(--transition); }
+  .footer__icons a:hover { transform: scale(1.1); opacity: 0.8; }
+  @media (max-width: 1023px) { .footer__social { flex-direction: column; } }
+  @media (max-width: 767px) { .footer__inner { gap: 20px; } }
+  @media (max-width: 479px) { .footer__inner { flex-direction: column; } }
+</style>

@@ -1,0 +1,183 @@
+---
+/**
+ * Site header.
+ *  1120px and up: fixed bar, logo in the middle of the menu; the logo shrinks after scrolling.
+ *  1024-1119px:   logo left, menu right.
+ *  below 1024px:  logo left, menu button opens a panel from the left.
+ */
+import { Image } from 'astro:assets';
+import Icon from '../ui/Icon.astro';
+import logo from '../../assets/images/site/logo.webp';
+import { NAV, SITE } from '../../data/site';
+
+const logoAlt = `${SITE.name} Logo`;
+---
+<header class="header" data-header>
+  <div class="header__inner">
+    <a class="header__logo" href="/"><Image src={logo} alt={logoAlt} width={166} densities={[1, 1.68]} loading="eager" /></a>
+    <button class="header__toggle" type="button" aria-expanded="false" aria-controls="site-menu" data-menu-open>
+      <span class="sr-only">Open menu</span><span class="header__bars" aria-hidden="true"></span>
+    </button>
+    <div class="header__overlay" data-menu-overlay></div>
+    <nav class="nav" id="site-menu" aria-label="Main menu" data-menu>
+      <button class="nav__close" type="button" data-menu-close><span class="sr-only">Close menu</span><Icon name="close" size={20} /></button>
+      <ul class="nav__list">
+        {NAV.map((item, i) => (
+          <>
+            {i === 3 && (
+              <li class="nav__logo"><a href="/"><Image src={logo} alt={logoAlt} width={130} densities={[1, 2]} loading="eager" /></a></li>
+            )}
+            <li class:list={['nav__item', { 'nav__item--parent': item.children }]}>
+              {item.children ? (
+                <>
+                  <button class="nav__link" type="button" aria-expanded="false" aria-controls={`submenu-${i}`} data-submenu>
+                    {item.label}<Icon name="chevron" size={12} class="nav__chevron" />
+                  </button>
+                  <div class="nav__drop" id={`submenu-${i}`}>
+                    <ul>
+                      {item.children.map((c) => <li><a href={c.href}>{c.label}</a></li>)}
+                    </ul>
+                  </div>
+                </>
+              ) : (
+                <a class="nav__link" href={item.href}>{item.label}</a>
+              )}
+            </li>
+          </>
+        ))}
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<script>
+  const header = document.querySelector<HTMLElement>('[data-header]')!;
+  const menu = header.querySelector<HTMLElement>('[data-menu]')!;
+  const openBtn = header.querySelector<HTMLButtonElement>('[data-menu-open]')!;
+  const closeBtn = header.querySelector<HTMLButtonElement>('[data-menu-close]')!;
+  const parents = [...header.querySelectorAll<HTMLButtonElement>('[data-submenu]')];
+  const wide = window.matchMedia('(min-width: 1024px)');
+
+  const onScroll = () => header.classList.toggle('is-scrolled', window.scrollY > 100);
+  addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  const closeSubmenus = (except?: HTMLElement) =>
+    parents.forEach((b) => b !== except && b.setAttribute('aria-expanded', 'false'));
+
+  function setMenu(open: boolean) {
+    if (openBtn.getAttribute('aria-expanded') === String(open)) return;
+    header.classList.toggle('is-open', open);
+    openBtn.setAttribute('aria-expanded', String(open));
+    document.documentElement.style.overflow = open ? 'hidden' : '';
+    if (open) closeBtn.focus();
+    else {
+      closeSubmenus();
+      if (!wide.matches) openBtn.focus({ preventScroll: true });
+    }
+  }
+  openBtn.addEventListener('click', () => setMenu(true));
+  closeBtn.addEventListener('click', () => setMenu(false));
+  header.querySelector('[data-menu-overlay]')!.addEventListener('click', () => setMenu(false));
+  menu.addEventListener('click', (e) => (e.target as HTMLElement).closest('a') && setMenu(false));
+  wide.addEventListener('change', () => { setMenu(false); closeSubmenus(); });
+
+  parents.forEach((b) => {
+    b.addEventListener('click', (e) => {
+      // With a mouse on wide screens the submenu already opens on hover.
+      if (wide.matches && (e as PointerEvent).pointerType === 'mouse') return;
+      const open = b.getAttribute('aria-expanded') !== 'true';
+      closeSubmenus(b);
+      b.setAttribute('aria-expanded', String(open));
+    });
+    const li = b.parentElement!;
+    li.addEventListener('pointerenter', (e) => wide.matches && e.pointerType === 'mouse' && b.setAttribute('aria-expanded', 'true'));
+    li.addEventListener('pointerleave', (e) => wide.matches && e.pointerType === 'mouse' && b.setAttribute('aria-expanded', 'false'));
+    li.addEventListener('focusout', (e) => {
+      if (wide.matches && !li.contains(e.relatedTarget as Node)) b.setAttribute('aria-expanded', 'false');
+    });
+  });
+  document.addEventListener('click', (e) => !menu.contains(e.target as Node) && closeSubmenus());
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const open = parents.find((b) => b.getAttribute('aria-expanded') === 'true');
+      if (open && wide.matches) { open.focus(); closeSubmenus(); }
+      else setMenu(false);
+    }
+    // Keep Tab inside the open mobile menu.
+    if (e.key === 'Tab' && header.classList.contains('is-open')) {
+      const items = [...menu.querySelectorAll<HTMLElement>('a, button')].filter((el) => el.offsetParent !== null && getComputedStyle(el).visibility !== 'hidden');
+      const first = items[0], last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
+</script>
+
+<style>
+  .header { position: relative; z-index: 100; background: #fff; }
+  .header__inner { display: flex; align-items: center; justify-content: space-between; gap: 20px; max-width: var(--container); margin: 0 auto; padding: 12px; }
+  .header__logo img { width: 130px; }
+  .header__toggle, .nav__close, .header__overlay, .nav__logo { display: none; }
+  ul { margin: 0; padding: 0; list-style: none; }
+  .nav__list { display: flex; align-items: center; }
+  .nav__item { position: relative; }
+  .nav__link { position: relative; display: flex; align-items: center; gap: 6px; width: 100%; padding: 20px; border: 0; background: none; color: var(--color-ink); font: 500 14px/1 var(--font-body); text-decoration: none; white-space: nowrap; cursor: pointer; }
+  .nav :global(.nav__chevron) { transition: transform var(--transition); }
+  .nav__link[aria-expanded='true'] :global(.nav__chevron) { transform: rotate(180deg); }
+  .nav__drop a { display: block; color: var(--color-ink); text-decoration: none; white-space: nowrap; }
+
+  @media (min-width: 1024px) {
+    .nav__drop { position: absolute; top: 100%; left: 0; min-width: 100%; padding-top: 20px; opacity: 0; visibility: hidden; transition: opacity var(--transition), visibility var(--transition); }
+    .nav__link[aria-expanded='true'] + .nav__drop { opacity: 1; visibility: visible; }
+    .nav__drop ul { position: relative; display: grid; gap: 15px; padding: 15px 8px; border-radius: 4px; background: var(--color-pink); box-shadow: 0 50px 100px -20px #32325d40, 0 30px 60px -30px #0000004d; }
+    .nav__drop ul::before { content: ''; position: absolute; top: -5px; left: 50px; width: 12px; height: 12px; border-radius: 3px 0 0; background: inherit; transform: rotate(45deg); }
+    .nav__drop a { padding: 8px 40px; border-radius: 4px; color: #000; line-height: 1.5; transition: background-color var(--transition); }
+    .nav__drop a:hover { background: var(--color-blue); }
+  }
+
+  @media (min-width: 1024px) and (max-width: 1119px) {
+    /* keep the last submenu inside the window */
+    .nav__item:last-child .nav__drop { left: auto; right: 0; }
+    .nav__item:last-child .nav__drop ul::before { left: auto; right: 50px; }
+  }
+
+  @media (min-width: 1120px) {
+    /* fixed bar; the body space below keeps the page from sliding under it */
+    .header { height: 160px; }
+    .header__inner { position: fixed; top: 0; left: 0; right: 0; justify-content: center; max-width: none; padding: 5px 12px; background: #fff; box-shadow: 0 0 6px 6px #00000014; }
+    .header__logo { display: none; }
+    .nav__logo { display: block; }
+    .nav__logo img { width: 130px; transition: width 0.2s; }
+    .is-scrolled .nav__logo img { width: 80px; }
+    .nav__link { font: 500 1rem/1 var(--font-accent); }
+    .nav__link::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--color-pink); transform: scaleX(0); transition: transform var(--transition); }
+    .nav__item:hover .nav__link::after, .nav__link:focus-visible::after { transform: scaleX(1); }
+  }
+
+  @media (max-width: 1023px) {
+    .header__inner { padding: 12px 50px; }
+    .header__logo img { width: 166px; padding: 0 20px; }
+    .header__toggle { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; background: none; color: var(--color-ink); cursor: pointer; }
+    .header__bars, .header__bars::before, .header__bars::after { display: block; width: 32px; height: 4px; background: currentColor; content: ''; }
+    .header__bars { position: relative; }
+    .header__bars::before { position: absolute; top: -10px; }
+    .header__bars::after { position: absolute; top: 10px; }
+    .header__overlay { display: block; position: fixed; inset: 0; z-index: 1; background: #00000040; opacity: 0; visibility: hidden; transition: opacity var(--transition), visibility var(--transition); }
+    .nav { position: fixed; inset: 0 auto 0 0; z-index: 2; width: 400px; max-width: 100%; overflow-y: auto; background: var(--color-pink); transform: translateX(-100%); visibility: hidden; transition: transform var(--transition), visibility var(--transition); }
+    .is-open .nav { transform: none; visibility: visible; }
+    .is-open .header__overlay { opacity: 1; visibility: visible; }
+    .nav__close { display: grid; place-items: center; width: 28px; height: 28px; margin: 11px 11px 11px auto; padding: 0; border: 0; background: none; color: var(--color-ink); cursor: pointer; }
+    .nav__list { display: block; border-bottom: 1px solid #eee; }
+    .nav__link { justify-content: space-between; border-top: 1px solid #eee; }
+    .nav__drop { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows var(--transition), visibility var(--transition); }
+    .nav__drop ul { overflow: hidden; }
+    .nav__link[aria-expanded='true'] + .nav__drop { grid-template-rows: 1fr; visibility: visible; }
+    .nav__drop a { padding: 12px 30px; border-top: 1px solid #eee; font-size: 14px; line-height: 1.5; }
+  }
+  @media (max-width: 767px) { .header__logo img { width: 125px; } }
+  @media (max-width: 479px) {
+    .header__inner { padding: 12px 20px 12px 15px; }
+    .header__logo img { width: 138px; }
+  }
+</style>

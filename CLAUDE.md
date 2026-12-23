@@ -1,0 +1,10 @@
+# Sweet Delight Cakery (sweetdelightcakery.com)
+
+Converted from WordPress (Breakdance) in December 2026. Editing guide and commands: `README.md`.
+
+- Home-based bakery in Virginia Beach: never publish a street address. City pages were declined for now (2026-12-23).
+- The order form's photo upload uses R2 (`PHOTOS` binding). Photos open at `/order-photos/<random id>/...`, served by the
+  Worker, so that path must stay in `run_worker_first`.
+- `/about-us/` and `/sample-page/` redirect to the homepage on purpose.
+- Search Console is already verified for the domain, so `GSC_VERIFICATION` stays empty.
+- `database_id` in `wrangler.jsonc` is a placeholder until the D1 database is created.

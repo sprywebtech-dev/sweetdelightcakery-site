@@ -1,0 +1,29 @@
+{
+  "name": "sweetdelightcakery-site",
+  "type": "module",
+  "version": "0.0.1",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "astro": "astro",
+    "preview:worker": "astro build && wrangler dev --port 8788",
+    "db:migrate": "wrangler d1 migrations apply sweetdelightcakery-leads --remote",
+    "db:migrate:local": "wrangler d1 migrations apply sweetdelightcakery-leads --local",
+    "leads": "wrangler d1 execute sweetdelightcakery-leads --remote --command \"SELECT id, created_at, form_name, first_name, last_name, email, email_sent FROM leads ORDER BY id DESC LIMIT 20\""
+  },
+  "dependencies": {
+    "@astrojs/mdx": "^8.2.1",
+    "@astrojs/sitemap": "^3.7.8",
+    "astro": "^7.5.2",
+    "astro-lightgallery": "^3.1.1"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.177.0"
+  }
+}

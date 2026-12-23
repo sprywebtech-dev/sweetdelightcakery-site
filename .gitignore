@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.astro/
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# Cloudflare Wrangler (local dev state and local secrets)
+.wrangler/
+.dev.vars
+!.dev.vars.example
+
+# External resources: WordPress exports, SOWs, client docs, source photos (local only; may contain personal data)
+exports/
+
+# Claude Code local state
+.claude/

@@ -1,0 +1,20 @@
+---
+/** The five gallery pages. Titles, folders and descriptions are in src/data/galleries.ts. */
+import BaseLayout from '../layouts/BaseLayout.astro';
+import PageHeader from '../components/sections/PageHeader.astro';
+import Gallery from '../components/ui/Gallery.astro';
+import { GALLERIES, galleryItems, type GalleryPage } from '../data/galleries';
+
+export function getStaticPaths() {
+  return GALLERIES.map((page) => ({ params: { gallery: page.slug }, props: { page } }));
+}
+const { page } = Astro.props as { page: GalleryPage };
+---
+<BaseLayout title={`${page.title} – Sweet Delight Cakery`} description={page.description} crumb={page.title}>
+  <PageHeader title={page.title} />
+  <section class="section">
+    <div class="container">
+      <Gallery items={galleryItems(page.folder, page.alt)} columns={4} columnsTablet={3} columnsMobile={1} gap="10px" itemHeight="400px" sizes="(max-width: 479px) 100vw, (max-width: 767px) 33vw, 267px" />
+    </div>
+  </section>
+</BaseLayout>

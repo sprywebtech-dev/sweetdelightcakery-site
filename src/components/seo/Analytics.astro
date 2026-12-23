@@ -1,0 +1,37 @@
+---
+/**
+ * src/components/seo/Analytics.astro
+ * ---------------------------------------------------------------------------
+ * ANALYTICS & SITE VERIFICATION (rendered in <head> by BaseLayout.astro)
+ *
+ * GOOGLE ANALYTICS 4 (G-4JMSRV2CZR) RUNS THROUGH CLOUDFLARE ZARAZ, not gtag.js.
+ * No Google script loads in the browser; Cloudflare sends pageviews and events
+ * to GA4 from its edge. Set up at go-live in the dashboard: sweetdelightcakery.com →
+ * Web Tag Management (formerly Zaraz) → Tag Setup tab → scroll down to the tool
+ * list → Google Analytics 4 → Measurement ID, actions Pageviews + Events.
+ * Settings → Auto-inject script must be OFF: auto-injection does not reach pages
+ * served from Worker static assets, so the script below loads Zaraz itself, and
+ * only on the real domain (/cdn-cgi/zaraz/ does not exist on workers.dev or
+ * localhost, which also keeps review traffic out of GA4).
+ * Forms send "generate_lead" with zaraz.track() (src/scripts/forms.ts).
+ *
+ * Verification tags (collected at kickoff; leave a value empty ('') to turn it off):
+ *  - GSC_VERIFICATION: not needed, the domain is already verified in Search Console (2026-12-23). Google Search Console "HTML tag" method, the content="..." value only
+ *  - BING_VERIFICATION: Bing Webmaster Tools msvalidate.01 content value (or import from Search Console)
+ * ---------------------------------------------------------------------------
+ */
+const GSC_VERIFICATION = '';
+const BING_VERIFICATION = '';
+const DOMAIN = 'sweetdelightcakery.com';
+---
+
+{GSC_VERIFICATION && <meta name="google-site-verification" content={GSC_VERIFICATION} />}
+{BING_VERIFICATION && <meta name="msvalidate.01" content={BING_VERIFICATION} />}
+<script is:inline define:vars={{ DOMAIN }}>
+  if (location.hostname === DOMAIN || location.hostname === 'www.' + DOMAIN) {
+    const z = document.createElement('script');
+    z.src = '/cdn-cgi/zaraz/i.js';
+    z.referrerPolicy = 'origin';
+    document.head.appendChild(z);
+  }
+</script>

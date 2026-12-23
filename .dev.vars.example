@@ -1,0 +1,9 @@
+# Copy to .dev.vars (git-ignored) to test the form Worker locally with `npm run preview:worker`.
+# In production these are Worker secrets: `npx wrangler secret put BREVO_API_KEY` / `FORM_RECIPIENTS`.
+BREVO_API_KEY=
+FORM_RECIPIENTS=
+# Cloudflare Turnstile with Cloudflare's always-pass test keys: build with
+# `PUBLIC_TURNSTILE_SITEKEY=1x00000000000000000000AA npm run preview:worker` and uncomment these two lines.
+# (Always-fail secret: 2x0000000000000000000000000000000AA. "Token already used": 3x0000000000000000000000000000000AA.)
+# TURNSTILE_SECRET=1x0000000000000000000000000000000AA
+# TURNSTILE_HOSTNAMES=example.com

@@ -1,0 +1,117 @@
+---
+/**
+ * Form posted to /forms/submit/, handled by the Cloudflare Worker in worker/index.js (saves photos to R2,
+ * emails the lead through Brevo and saves it to D1). src/scripts/forms.ts sends it in the background;
+ * without JavaScript it posts normally and the Worker redirects to /thank-you/.
+ * Cloudflare Turnstile: when TURNSTILE_SITEKEY (src/data/site.ts) is set, the form gets an invisible
+ * widget slot (action "contact"); forms.ts renders it and the Worker verifies the token. Empty until go-live.
+ */
+import Icon, { type IconName } from './Icon.astro';
+import { TURNSTILE_SITEKEY } from '../../data/site';
+
+/** PUBLIC_TURNSTILE_SITEKEY overrides it for local tests with Cloudflare's test keys. */
+const turnstileSitekey = (import.meta.env.PUBLIC_TURNSTILE_SITEKEY as string | undefined) || TURNSTILE_SITEKEY;
+
+export type Field = {
+  name: string;
+  label: string;
+  type?: 'text' | 'email' | 'tel' | 'date' | 'textarea' | 'select' | 'file' | 'consent';
+  placeholder?: string;
+  required?: boolean;
+  /** columns out of 12 on wide screens (default: full width) */
+  span?: number;
+  options?: string[];
+  autocomplete?: string;
+  /** file fields */
+  accept?: string;
+  maxFiles?: number;
+  maxMb?: number;
+  /** consent fields: link shown after the label */
+  link?: { label: string; href: string };
+};
+
+interface Props {
+  id: string;
+  formName: string;
+  fields: Field[];
+  submitLabel: string;
+  submitIcon?: IconName;
+  success: string;
+}
+const { id, formName, fields, submitLabel, submitIcon, success } = Astro.props;
+const fid = (f: Field) => `${id}-${f.name}`;
+---
+<form id={id} class="form" method="post" action="/forms/submit/" enctype="multipart/form-data" data-form-name={formName} data-success={success}>
+  {fields.map((f) => (
+    <div class="form__field" style={`--span:${f.span ?? 12}`}>
+      {f.type === 'consent' ? (
+        <fieldset>
+          <legend class="form__label form__label--legend">{f.label}{' '}<a href={f.link!.href}>{f.link!.label}</a>{f.required && <span class="form__required" aria-hidden="true">*</span>}</legend>
+          <label class="form__check"><input type="checkbox" name={f.name} value={f.options![0]} required={f.required} />{f.options![0]}</label>
+        </fieldset>
+      ) : (
+        <>
+          <label class="form__label" for={fid(f)}>{f.label}{f.required && <span class="form__required" aria-hidden="true">*</span>}</label>
+          {f.type === 'select' ? (
+            <select class="form__input form__input--select" id={fid(f)} name={f.name} required={f.required}>
+              <option value="">Select...</option>
+              {f.options!.map((o) => <option value={o}>{o}</option>)}
+            </select>
+          ) : f.type === 'textarea' ? (
+            <textarea class="form__input" id={fid(f)} name={f.name} placeholder={f.placeholder} required={f.required} rows="4"></textarea>
+          ) : f.type === 'file' ? (
+            <div class="form__file">
+              <input class="form__file-input" type="file" id={fid(f)} name={f.name} accept={f.accept} multiple={(f.maxFiles ?? 1) > 1} data-max-files={f.maxFiles} data-max-mb={f.maxMb} />
+              <span class="btn btn--secondary" aria-hidden="true">Choose File</span>
+              <span class="form__file-name" data-file-name>No file chosen</span>
+            </div>
+          ) : (
+            <input class="form__input" type={f.type ?? 'text'} id={fid(f)} name={f.name} placeholder={f.placeholder} required={f.required} autocomplete={f.autocomplete} />
+          )}
+        </>
+      )}
+    </div>
+  ))}
+  <input type="hidden" name="form_name" value={formName} />
+  <input type="hidden" name="page_url" value={Astro.url.pathname} data-page-url />
+  <input type="hidden" name="started_at" value="" data-started-at />
+  <input class="form__hp" type="text" name="swt_hp" tabindex="-1" autocomplete="off" aria-hidden="true" />
+  {turnstileSitekey && <div class="form__turnstile" data-turnstile data-sitekey={turnstileSitekey} data-action="contact" />}
+  {turnstileSitekey && <noscript><p>Please turn on JavaScript to send this form.</p></noscript>}
+  <div class="form__actions">
+    <button type="submit" class="btn btn--primary">{submitLabel}{submitIcon && <Icon name={submitIcon} size="0.9em" class="form__submit-icon" />}</button>
+  </div>
+</form>
+<script>
+  import '../../scripts/forms.ts';
+</script>
+
+<style>
+  .form { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; }
+  .form__field { grid-column: span var(--span); min-width: 0; }
+  .form__label { display: block; margin-bottom: 8px; font-weight: 500; line-height: 1; }
+  .form__label--legend { padding: 0; line-height: 1.4; }
+  .form__required { padding-left: 4px; color: #b91c1c; }
+  .form__input { display: block; width: 100%; height: 45px; padding: 12px 16px; border: 1px solid #d1d5db; border-radius: var(--radius); background: #fff; color: #000; font: 400 1rem/1.2 var(--font-body); appearance: none; }
+  .form__input::placeholder { color: #6b7280; }
+  .form__input:focus { outline: 2px solid var(--color-blue); outline-offset: 0; }
+  textarea.form__input { height: 100px; min-height: 100px; line-height: 1.4; resize: vertical; }
+  .form__input--select { padding-right: 40px; background: #fff url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e") right 8px center / 24px no-repeat; }
+  .form__file { position: relative; display: flex; align-items: center; gap: 12px; width: fit-content; max-width: 100%; color: #374151; }
+  .form__file-input { position: absolute; inset: 0; z-index: 1; width: 100%; opacity: 0; cursor: pointer; }
+  .form__file-input:focus-visible + .btn { outline: 2px solid #2563eb; outline-offset: 2px; }
+  .form__file:hover .btn { background: var(--color-blue); color: #fff; }
+  .form__file .btn { flex: none; }
+  .form__file-name { overflow-wrap: anywhere; }
+  fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+  .form__check { display: inline-flex; align-items: center; gap: 5px; color: #374151; cursor: pointer; }
+  .form__check input { width: 16px; height: 16px; margin: 0; accent-color: var(--color-blue); }
+  .form__hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+  .form__turnstile, .form__actions { grid-column: 1 / -1; }
+  .form__turnstile:empty { display: none; }
+  .form :global(.form__submit-icon) { margin: 0 4px; }
+  .form :global(.form__message) { grid-column: 1 / -1; padding: 16px; border-radius: var(--radius); font-weight: 400; }
+  .form :global(.form__message--success) { background: #d1fae5; color: #047857; }
+  .form :global(.form__message--error) { background: #fef2f2; color: #b91c1c; }
+  @media (max-width: 767px) { .form { grid-template-columns: 100%; } .form__field { grid-column: auto; } }
+</style>

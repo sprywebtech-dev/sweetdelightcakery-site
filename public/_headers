@@ -1,0 +1,17 @@
+# public/_headers — Cloudflare response headers for the static site.
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+
+# Astro's fingerprinted assets never change: cache for a year.
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable
+
+
+# Review copy on the temporary workers.dev address (and preview URLs): keep it out of search engines.
+# Does not apply on the real domain once the custom domain is attached.
+https://:sub.:account.workers.dev/*
+  X-Robots-Tag: noindex, nofollow

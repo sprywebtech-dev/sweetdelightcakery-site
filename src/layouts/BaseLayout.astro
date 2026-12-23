@@ -1,0 +1,53 @@
+---
+import '../styles/global.css';
+import Header from '../components/layout/Header.astro';
+import Footer from '../components/layout/Footer.astro';
+import Analytics from '../components/seo/Analytics.astro';
+import { SITE } from '../data/site';
+import { pageGraph } from '../lib/schema';
+
+interface Props {
+  title: string;
+  description: string;
+  /** page name for the breadcrumb schema (inner pages) */
+  crumb?: string;
+  noindex?: boolean;
+}
+const { title, description, crumb, noindex = false } = Astro.props;
+const path = Astro.url.pathname.replace(/\/?$/, '/');
+const url = new URL(path, SITE.url).href;
+const image = `${SITE.url}/og-image.jpg`;
+---
+<!doctype html>
+<html lang="en-US">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    {noindex ? <meta name="robots" content="noindex, follow" /> : <link rel="canonical" href={url} />}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={SITE.name} />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={url} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" href="/fonts/roboto-condensed.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/oswald.woff2" as="font" type="font/woff2" crossorigin />
+    {!noindex && <script is:inline type="application/ld+json" set:html={JSON.stringify(pageGraph({ title, description, url, crumb }))} />}
+    <Analytics />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <Header />
+    <main id="main"><slot /></main>
+    <Footer />
+  </body>
+</html>

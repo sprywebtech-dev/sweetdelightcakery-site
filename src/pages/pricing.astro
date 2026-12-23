@@ -1,0 +1,32 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import PageHeader from '../components/sections/PageHeader.astro';
+---
+<BaseLayout
+  title="Pricing – Sweet Delight Cakery"
+  description="Custom specialty theme cake prices from Sweet Delight Cakery in Virginia Beach, VA: 8 inch round from $180, 10 inch from $195 and 12 inch from $210."
+  crumb="Pricing"
+>
+  <PageHeader title="Pricing" />
+  <section class="section">
+    <div class="container">
+      <div class="pricing">
+        <h2 class="heading-sm">Custom Specialty Theme Cakes</h2>
+        <div class="stack">
+          <p>A custom specialty theme cake is <strong>ANY</strong> theme cake that is not your average cake and one you will not find in your local bakery or grocery store. These cakes may require extensive attention to detail and may include any of the following: fondant, fondant pieces, flowers, and characters. *see Gallery: <a href="/novelty-cakes/">Novelty Cakes</a> or <a href="/celebration-cakes/">Celebration Cakes</a></p>
+          <p>8 inch Round – Serves 18-20 – $180.00</p>
+          <p>10 inch Round – Serves 25-30 – $195.00</p>
+          <p>12 inch Round – Serves 35-40 – $210.00</p>
+          <p><strong>Square cakes are an additional $1.50 per serving</strong></p>
+          <p><em><strong>Prices may increase depending upon the details of your cake order.</strong></em></p>
+        </div>
+      </div>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .pricing { max-width: 800px; margin: 0 auto; text-align: center; }
+  h2 { margin: 31.9px 0; }
+  .stack { margin-bottom: 16px; }
+</style>

@@ -1,0 +1,18 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Icon from '../components/ui/Icon.astro';
+---
+<BaseLayout title="Page not found – Sweet Delight Cakery" description="This page could not be found." noindex>
+  <section class="container not-found">
+    <h1>404</h1>
+    <p>not found</p>
+    <Icon name="sad" size={16} class="not-found__icon" />
+  </section>
+</BaseLayout>
+
+<style>
+  .not-found { padding-block: 200px; }
+  h1 { margin-bottom: 11px; font-size: 8rem; line-height: 1; }
+  p { margin: 0 0 15px; }
+  :global(.not-found__icon) { color: var(--color-blue); }
+</style>

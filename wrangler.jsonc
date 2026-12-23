@@ -1,0 +1,36 @@
+// wrangler.jsonc — Cloudflare Workers config for sweetdelightcakery.com
+// Static pages come from dist/ (npm run build). The Worker in worker/index.js
+// only runs for the paths in assets.run_worker_first (form handler, uploaded photos).
+{
+  "name": "sweetdelightcakery",
+  "account_id": "2db90d096d00b8ac873e13f5dce08fdc",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-23",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "html_handling": "force-trailing-slash",
+    "run_worker_first": ["/forms/*", "/order-photos/*"]
+  },
+  "vars": {
+    "FROM_EMAIL": "noreply@sweetdelightcakery.com",
+    "FROM_NAME": "Sweet Delight Cakery Website",
+    "SUBJECT": "New Order Inquiry - Sweet Delight Cakery",
+    // Cloudflare Turnstile: leave empty until go-live (turns it off). At go-live set "sweetdelightcakery.com,www.sweetdelightcakery.com"
+    // (the widget's hostnames) together with TURNSTILE_SITEKEY in src/data/site.ts and the TURNSTILE_SECRET secret.
+    "TURNSTILE_HOSTNAMES": ""
+  },
+  // Secrets (set with `npx wrangler secret put NAME`, never in this file): BREVO_API_KEY, FORM_RECIPIENTS, TURNSTILE_SECRET
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sweetdelightcakery-leads",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Private bucket for photos uploaded with the order form (viewed through /order-photos/ links in the email)
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "sweetdelightcakery-order-photos" }],
+  "observability": { "enabled": true }
+}

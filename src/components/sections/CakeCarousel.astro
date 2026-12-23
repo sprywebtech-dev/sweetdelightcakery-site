@@ -1,0 +1,78 @@
+---
+/** Homepage photo strip: 5 across (2 on phones), loops, moves every 3 seconds, swipe or arrows. */
+import { Image } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
+interface Props { images: ImageMetadata[]; alt: string }
+const { images, alt } = Astro.props;
+---
+<section class="carousel" aria-label="Cake photos" data-carousel>
+  <ul class="carousel__track" data-track>
+    {images.map((src, i) => (
+      <li><Image src={src} alt={alt} loading={i < 5 ? 'eager' : 'lazy'} fetchpriority={i === 0 ? 'high' : undefined} draggable="false" /></li>
+    ))}
+  </ul>
+  <button class="carousel__arrow carousel__arrow--prev" type="button" aria-label="Previous photo" data-prev></button>
+  <button class="carousel__arrow carousel__arrow--next" type="button" aria-label="Next photo" data-next></button>
+</section>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-carousel]').forEach((root) => {
+    const track = root.querySelector<HTMLElement>('[data-track]')!;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let busy = false;
+    let paused = false;
+    // Load the off-screen photos up front so the loop never shows a gap.
+    addEventListener('load', () => track.querySelectorAll('img').forEach((img) => (img.loading = 'eager')));
+
+    /** Slide by one photo, then move the photo that left to the other end of the row. */
+    function go(dir: 1 | -1, from = 0) {
+      if (busy) return;
+      const w = track.children[0].getBoundingClientRect().width;
+      const start = dir === 1 ? from : from - w;
+      if (dir === -1) track.prepend(track.lastElementChild!);
+      const end = dir === 1 ? -w : 0;
+      const finish = () => {
+        if (dir === 1) track.append(track.firstElementChild!);
+        track.style.transform = '';
+        busy = false;
+      };
+      if (still.matches) return finish();
+      busy = true;
+      track.style.transform = `translateX(${end}px)`;
+      track.animate([{ transform: `translateX(${start}px)` }, { transform: `translateX(${end}px)` }], { duration: 300, easing: 'ease' }).onfinish = finish;
+    }
+    root.querySelector('[data-next]')!.addEventListener('click', () => go(1));
+    root.querySelector('[data-prev]')!.addEventListener('click', () => go(-1));
+
+    // Swipe / drag
+    let startX: number | null = null;
+    track.addEventListener('pointerdown', (e) => { startX = e.clientX; });
+    addEventListener('pointerup', (e) => {
+      if (startX === null) return;
+      const dx = e.clientX - startX;
+      startX = null;
+      if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1);
+    });
+    addEventListener('pointercancel', () => (startX = null));
+
+    root.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') paused = true; });
+    root.addEventListener('pointerleave', () => (paused = false));
+    root.addEventListener('focusin', () => (paused = true));
+    root.addEventListener('focusout', () => (paused = false));
+    setInterval(() => { if (!paused && !document.hidden && !still.matches) go(1); }, 3000);
+  });
+</script>
+
+<style>
+  .carousel { position: relative; overflow: hidden; }
+  .carousel__track { display: flex; margin: 0; padding: 0; list-style: none; touch-action: pan-y; user-select: none; }
+  .carousel__track li { flex: 0 0 20%; }
+  .carousel__track img { width: 100%; max-width: 350px; margin: 0 auto; aspect-ratio: 6 / 8; object-fit: fill; }
+  .carousel__arrow { position: absolute; top: 50%; width: 44px; height: 44px; margin-top: -22px; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; }
+  .carousel__arrow::before { content: ''; position: absolute; top: 15px; width: 14px; height: 14px; border: solid currentColor; border-width: 2px 2px 0 0; }
+  .carousel__arrow--prev { left: 0; }
+  .carousel__arrow--prev::before { left: 19px; transform: rotate(-135deg); }
+  .carousel__arrow--next { right: 0; }
+  .carousel__arrow--next::before { right: 19px; transform: rotate(45deg); }
+  @media (max-width: 479px) { .carousel__track li { flex-basis: 50%; } }
+</style>

@@ -1,0 +1,29 @@
+---
+import { getImage } from 'astro:assets';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import PageHeader from '../components/sections/PageHeader.astro';
+import Form from '../components/ui/Form.astro';
+import frosting from '../assets/images/site/frosting-background.webp';
+import { ORDER_FORM_NAME, orderFields } from '../data/forms';
+const bg = await getImage({ src: frosting, format: 'webp', quality: 'high' });
+---
+<BaseLayout
+  title="Order Inquiry – Sweet Delight Cakery"
+  description="Request a custom cake or cupcakes from Sweet Delight Cakery in Virginia Beach, VA. Tell us your event, date, guests and budget. Please allow 3-4 weeks."
+  crumb="Order Inquiry"
+>
+  <PageHeader title="Order Inquiry" />
+  <section class="section">
+    <div class="container">
+      <div class="panel" style={`--bg: url("${bg.src}")`}>
+        <Form id="order-form" formName={ORDER_FORM_NAME} fields={orderFields} submitLabel="Submit" submitIcon="send" success="Thank you, your order information has been received." />
+      </div>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .panel { padding: 50px; border-radius: 7px; background: linear-gradient(129deg, #ff82ffb3 0%, #ffffffb3 100%), var(--bg) 0 0 / cover; box-shadow: 0 0 75px 0 #00000025; }
+  @media (max-width: 1023px) { .panel { padding: 30px; } }
+  @media (max-width: 767px) { .panel { padding: 15px; } }
+</style>
