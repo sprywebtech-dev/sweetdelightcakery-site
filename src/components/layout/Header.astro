@@ -143,17 +143,20 @@ const logoAlt = `${SITE.name} Logo`;
   }
 
   @media (min-width: 1120px) {
-    /* fixed bar; the body space below keeps the page from sliding under it */
-    .header { height: 160px; }
+    /* fixed bar (136px tall); this height keeps the page flush below it */
+    .header { height: 136px; }
     .header__inner { position: fixed; top: 0; left: 0; right: 0; justify-content: center; max-width: none; padding: 5px 12px; background: #fff; box-shadow: 0 0 6px 6px #00000014; }
     .header__logo { display: none; }
-    .nav__logo { display: block; }
+    .nav__logo { display: block; flex: none; }
     .nav__logo img { width: 130px; transition: width 0.2s; }
     .is-scrolled .nav__logo img { width: 80px; }
     .nav__link { font: 500 1rem/1 var(--font-accent); }
     .nav__link::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--color-pink); transform: scaleX(0); transition: transform var(--transition); }
     .nav__item:hover .nav__link::after, .nav__link:focus-visible::after { transform: scaleX(1); }
   }
+
+  /* tighter menu so the full-size logo still fits */
+  @media (min-width: 1120px) and (max-width: 1180px) { .nav__link { padding-inline: 14px; } }
 
   @media (max-width: 1023px) {
     .header__inner { padding: 12px 50px; }

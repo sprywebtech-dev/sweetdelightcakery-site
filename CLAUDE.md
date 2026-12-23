@@ -7,4 +7,4 @@ Converted from WordPress (Breakdance) in December 2026. Editing guide and comman
   Worker, so that path must stay in `run_worker_first`.
 - `/about-us/` and `/sample-page/` redirect to the homepage on purpose.
 - Search Console is already verified for the domain, so `GSC_VERIFICATION` stays empty.
-- `database_id` in `wrangler.jsonc` is a placeholder until the D1 database is created.
+- D1 `sweetdelightcakery-leads` and R2 `sweetdelightcakery-order-photos` were created on 2026-12-23.

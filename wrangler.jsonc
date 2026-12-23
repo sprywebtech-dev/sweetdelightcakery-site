@@ -26,7 +26,7 @@
     {
       "binding": "DB",
       "database_name": "sweetdelightcakery-leads",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "837b0d83-47f5-48de-a200-9053a29c2068",
       "migrations_dir": "migrations"
     }
   ],
