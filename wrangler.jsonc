@@ -17,9 +17,9 @@
     "FROM_EMAIL": "noreply@sweetdelightcakery.com",
     "FROM_NAME": "Sweet Delight Cakery Website",
     "SUBJECT": "New Order Inquiry - Sweet Delight Cakery",
-    // Cloudflare Turnstile: leave empty until go-live (turns it off). At go-live set "sweetdelightcakery.com,www.sweetdelightcakery.com"
-    // (the widget's hostnames) together with TURNSTILE_SITEKEY in src/data/site.ts and the TURNSTILE_SECRET secret.
-    "TURNSTILE_HOSTNAMES": ""
+    // Cloudflare Turnstile (on since go-live; empty turns it off): the hostnames forms may be sent from
+    // (the same as in the widget). Goes together with TURNSTILE_SITEKEY in src/data/site.ts and the TURNSTILE_SECRET secret.
+    "TURNSTILE_HOSTNAMES": "sweetdelightcakery.com,www.sweetdelightcakery.com"
   },
   // Secrets (set with `npx wrangler secret put NAME`, never in this file): BREVO_API_KEY, FORM_RECIPIENTS, TURNSTILE_SECRET
   "d1_databases": [

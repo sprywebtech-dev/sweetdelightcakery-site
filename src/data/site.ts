@@ -46,5 +46,5 @@ export const NAV: NavItem[] = [
 ];
 
 export const LIGHTGALLERY_LICENSE_KEY = '';
-/** Cloudflare Turnstile site key: empty (off) until go-live. */
-export const TURNSTILE_SITEKEY = '';
+/** Cloudflare Turnstile site key (public). Empty turns Turnstile off. */
+export const TURNSTILE_SITEKEY = '0x4AAAAAAG-Q8l0wAVHxaKkn';
