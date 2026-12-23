@@ -89,6 +89,7 @@ function showMessage(form: HTMLFormElement, text: string, type: 'success' | 'err
   node.setAttribute('role', type === 'error' ? 'alert' : 'status');
   node.textContent = text;
   form.append(node);
+  node.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); // on phones it can be below the screen
 }
 
 function stampStart(form: HTMLFormElement) {
@@ -99,6 +100,8 @@ function stampStart(form: HTMLFormElement) {
 const FILE_TYPES = /\.(jpe?g|png|gif|pdf|heic)$/i; // keep in step with PHOTO_TYPES in worker/index.js
 
 const MAX_PHOTO_WIDTH = 1000;
+const RESIZE_TIMEOUT = 15_000;
+const UPLOAD_TIMEOUT = 180_000;
 
 /**
  * Wide JPG and PNG photos are resized to 1000px in the browser, in the same format. GIF (may be animated),
@@ -132,16 +135,25 @@ const uploaded = new WeakMap<File, string>();
 async function uploadFile(file: File): Promise<string> {
   const known = uploaded.get(file);
   if (known) return known;
-  const photo = await resizePhoto(file);
+  // If the phone never finishes resizing, send the photo as it is.
+  const photo = await Promise.race([
+    resizePhoto(file),
+    new Promise<Blob>((resolve) => setTimeout(() => resolve(file), RESIZE_TIMEOUT)),
+  ]);
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), UPLOAD_TIMEOUT);
   let res: Response;
   try {
     res = await fetch('/forms/upload/', {
       method: 'POST',
       body: photo,
+      signal: abort.signal,
       headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) },
     });
   } catch {
     throw new Error(`"${file.name}" could not be uploaded.`);
+  } finally {
+    clearTimeout(timer);
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.key) throw new Error(data.message || `"${file.name}" could not be uploaded.`);
@@ -152,6 +164,8 @@ async function uploadFile(file: File): Promise<string> {
 /** Files the visitor has added, per file field. Browsers replace the earlier choice each time the picker is used,
  *  so the list is kept here and photos can be added one at a time. */
 const chosen = new WeakMap<HTMLInputElement, File[]>();
+/** Resolves once the files just picked have been read. */
+const reading = new WeakMap<HTMLInputElement, Promise<void>>();
 
 function initFileInputs(form: HTMLFormElement) {
   form.querySelectorAll<HTMLInputElement>('input[type="file"]').forEach((input) => {
@@ -193,19 +207,34 @@ function initFileInputs(form: HTMLFormElement) {
       errorNode.hidden = !error;
     };
 
-    input.addEventListener('change', () => {
+    const addFiles = async (picked: File[]) => {
       const files = [...(chosen.get(input) ?? [])];
       let error = '';
-      for (const file of input.files ?? []) {
+      for (const file of picked) {
         if (files.some((f) => f.name === file.name && f.size === file.size && f.lastModified === file.lastModified)) continue;
         if (!FILE_TYPES.test(file.name)) error = `"${file.name}" was not added. Please choose JPG, JPEG, PNG, GIF, PDF or HEIC files only.`;
         else if (file.size > maxMb * 1024 * 1024) error = `"${file.name}" was not added. Each file can be up to ${maxMb} MB.`;
         else if (files.length >= maxFiles) error = `Only ${maxFiles} files can be sent. "${file.name}" was not added.`;
-        else files.push(file);
+        else {
+          // Copy the photo into memory: iPhones can drop the original once the picker is used again or cleared.
+          try {
+            files.push(new File([await file.arrayBuffer()], file.name, { type: file.type, lastModified: file.lastModified }));
+          } catch {
+            error = `"${file.name}" could not be read. Please choose it again.`;
+          }
+        }
       }
       chosen.set(input, files);
       input.value = ''; // the list above is what gets sent
+      input.disabled = false;
       render(error);
+    };
+    input.addEventListener('change', () => {
+      const picked = [...(input.files ?? [])];
+      if (!picked.length) return;
+      input.disabled = true;
+      label.textContent = 'Adding...';
+      reading.set(input, addFiles(picked));
     });
     form.addEventListener('reset', () => {
       chosen.delete(input);
@@ -245,6 +274,25 @@ function initMoneyInputs(form: HTMLFormElement) {
   });
 }
 
+/** The name of a field as shown on the form, without the asterisk. */
+function fieldLabel(el: HTMLInputElement): string {
+  const label = el.closest('fieldset')?.querySelector('legend') ?? el.labels?.[0];
+  return (label?.textContent ?? el.name).replace('*', '').replace(/\s*\(.*\)\s*$/, '').trim();
+}
+
+/** Say next to the Submit button what is missing (the browser's own bubble is easy to miss on phones). */
+function showInvalid(form: HTMLFormElement) {
+  const fields = [...form.elements].filter(
+    (el): el is HTMLInputElement => 'validity' in el && el.matches('input, select, textarea') && !(el as HTMLInputElement).validity.valid,
+  );
+  for (const el of fields) {
+    el.setAttribute('aria-invalid', 'true');
+    el.addEventListener('input', () => el.removeAttribute('aria-invalid'), { once: true });
+  }
+  const hints = fields.filter((el) => el.validity.customError).map((el) => el.validationMessage);
+  showMessage(form, [`Please complete or correct: ${fields.map(fieldLabel).join(', ')}.`, ...hints].join(' '), 'error');
+}
+
 async function submit(form: HTMLFormElement) {
   if (import.meta.env.DEV) {
     console.warn('[forms] Dev server: no Worker here, simulating success.', Object.fromEntries(new FormData(form)));
@@ -253,6 +301,7 @@ async function submit(form: HTMLFormElement) {
   const body = new FormData(form);
   // Files go first, one at a time (photos resized); the form then only carries their keys.
   for (const input of form.querySelectorAll<HTMLInputElement>('input[type="file"]')) {
+    await reading.get(input);
     body.delete(input.name);
     for (const file of chosen.get(input) ?? []) body.append('photo_keys', await uploadFile(file));
   }
@@ -271,6 +320,7 @@ async function submit(form: HTMLFormElement) {
 
 function initForms() {
   document.querySelectorAll<HTMLFormElement>('form[data-form-name]').forEach((form) => {
+    form.noValidate = true; // checked on submit, see showInvalid
     stampStart(form);
     initFileInputs(form);
     initMoneyInputs(form);
@@ -286,15 +336,16 @@ function initForms() {
       e.preventDefault();
       form.querySelector('.form__message')?.remove();
       if (!form.checkValidity()) {
-        form.reportValidity();
+        showInvalid(form);
         return;
       }
       const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+      const buttonContent = [...(button?.childNodes ?? [])];
       button?.setAttribute('disabled', '');
+      button?.replaceChildren('Sending...');
       form.setAttribute('aria-busy', 'true');
-      if ([...form.querySelectorAll<HTMLInputElement>('input[type="file"]')].some((i) => chosen.get(i)?.length)) {
-        showMessage(form, 'Sending your order and files. This can take a minute on a slow connection.', 'info');
-      }
+      const hasFiles = [...form.querySelectorAll<HTMLInputElement>('input[type="file"]')].some((i) => chosen.get(i)?.length);
+      showMessage(form, hasFiles ? 'Sending your order and files. This can take a minute on a slow connection.' : 'Sending...', 'info');
       try {
         await submit(form);
         (window as any).zaraz?.track('generate_lead', { form_name: form.dataset.formName }); // GA4 via Cloudflare Zaraz
@@ -308,6 +359,7 @@ function initForms() {
       } catch (err) {
         showMessage(form, `${(err as Error).message} Please try again, email info@sweetdelightcakery.com or call 757-567-0284.`, 'error');
       } finally {
+        button?.replaceChildren(...buttonContent);
         button?.removeAttribute('disabled');
         form.removeAttribute('aria-busy');
       }
