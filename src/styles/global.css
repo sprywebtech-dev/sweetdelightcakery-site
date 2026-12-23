@@ -24,6 +24,9 @@
 html { scroll-padding-top: 100px; -webkit-text-size-adjust: 100%; }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 body { margin: 0; background: #fff; color: var(--color-ink); font: 300 1rem/1.4 var(--font-body); overflow-x: clip; }
+/* short pages: the content area grows so the footer sits at the bottom of the window */
+body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+main { flex: 1 0 auto; }
 img { display: block; max-width: 100%; height: auto; }
 strong { font-weight: 400; }
 a { color: var(--color-blue); }
