@@ -149,24 +149,68 @@ async function uploadFile(file: File): Promise<string> {
   return data.key;
 }
 
-/** Show the chosen file names and check how many there are, their type and their size. */
+/** Files the visitor has added, per file field. Browsers replace the earlier choice each time the picker is used,
+ *  so the list is kept here and photos can be added one at a time. */
+const chosen = new WeakMap<HTMLInputElement, File[]>();
+
 function initFileInputs(form: HTMLFormElement) {
   form.querySelectorAll<HTMLInputElement>('input[type="file"]').forEach((input) => {
-    const label = input.parentElement?.querySelector('[data-file-name]');
-    const update = () => {
-      const files = [...(input.files ?? [])];
-      const maxFiles = Number(input.dataset.maxFiles) || 1;
-      const maxMb = Number(input.dataset.maxMb) || 25;
-      if (label) label.textContent = files.length ? files.map((f) => f.name).join(', ') : 'No file chosen';
-      let error = '';
-      if (files.length > maxFiles) error = `Please choose up to ${maxFiles} files.`;
-      else if (files.some((f) => !FILE_TYPES.test(f.name))) error = 'Please choose JPG, JPEG, PNG, GIF, PDF or HEIC files only.';
-      else if (files.some((f) => f.size > maxMb * 1024 * 1024)) error = `Each file can be up to ${maxMb} MB.`;
-      input.setCustomValidity(error);
-      if (error) input.reportValidity();
+    const control = input.parentElement!;
+    const field = control.parentElement!;
+    const label = control.querySelector<HTMLElement>('[data-file-name]')!;
+    const button = control.querySelector<HTMLElement>('[data-file-button]')!;
+    const list = field.querySelector<HTMLElement>('[data-file-list]')!;
+    const errorNode = field.querySelector<HTMLElement>('[data-file-error]')!;
+    const buttonText = button.textContent;
+    const maxFiles = Number(input.dataset.maxFiles) || 1;
+    const maxMb = Number(input.dataset.maxMb) || 25;
+
+    const render = (error = '') => {
+      const files = chosen.get(input) ?? [];
+      list.replaceChildren(
+        ...files.map((file, i) => {
+          const item = document.createElement('li');
+          const name = document.createElement('span');
+          name.textContent = `${i + 1}. ${file.name}`;
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.textContent = 'Remove';
+          remove.setAttribute('aria-label', `Remove ${file.name}`);
+          remove.addEventListener('click', () => {
+            chosen.set(input, files.filter((f) => f !== file));
+            render();
+            input.focus();
+          });
+          item.append(name, remove);
+          return item;
+        }),
+      );
+      list.hidden = !files.length;
+      control.hidden = files.length >= maxFiles;
+      button.textContent = files.length ? 'Add Another File' : buttonText;
+      label.textContent = files.length ? `${files.length} of ${maxFiles} added` : 'No file chosen';
+      errorNode.textContent = error;
+      errorNode.hidden = !error;
     };
-    input.addEventListener('change', update);
-    form.addEventListener('reset', () => setTimeout(update));
+
+    input.addEventListener('change', () => {
+      const files = [...(chosen.get(input) ?? [])];
+      let error = '';
+      for (const file of input.files ?? []) {
+        if (files.some((f) => f.name === file.name && f.size === file.size && f.lastModified === file.lastModified)) continue;
+        if (!FILE_TYPES.test(file.name)) error = `"${file.name}" was not added. Please choose JPG, JPEG, PNG, GIF, PDF or HEIC files only.`;
+        else if (file.size > maxMb * 1024 * 1024) error = `"${file.name}" was not added. Each file can be up to ${maxMb} MB.`;
+        else if (files.length >= maxFiles) error = `Only ${maxFiles} files can be sent. "${file.name}" was not added.`;
+        else files.push(file);
+      }
+      chosen.set(input, files);
+      input.value = ''; // the list above is what gets sent
+      render(error);
+    });
+    form.addEventListener('reset', () => {
+      chosen.delete(input);
+      render();
+    });
   });
 }
 
@@ -210,7 +254,7 @@ async function submit(form: HTMLFormElement) {
   // Files go first, one at a time (photos resized); the form then only carries their keys.
   for (const input of form.querySelectorAll<HTMLInputElement>('input[type="file"]')) {
     body.delete(input.name);
-    for (const file of input.files ?? []) body.append('photo_keys', await uploadFile(file));
+    for (const file of chosen.get(input) ?? []) body.append('photo_keys', await uploadFile(file));
   }
   if (usesTurnstile(form)) body.set('cf-turnstile-response', await getToken(form));
   let res: Response;
@@ -248,7 +292,7 @@ function initForms() {
       const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
       button?.setAttribute('disabled', '');
       form.setAttribute('aria-busy', 'true');
-      if ([...form.querySelectorAll<HTMLInputElement>('input[type="file"]')].some((i) => i.files?.length)) {
+      if ([...form.querySelectorAll<HTMLInputElement>('input[type="file"]')].some((i) => chosen.get(i)?.length)) {
         showMessage(form, 'Sending your order and files. This can take a minute on a slow connection.', 'info');
       }
       try {

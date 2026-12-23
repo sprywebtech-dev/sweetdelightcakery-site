@@ -64,11 +64,15 @@ const fid = (f: Field) => `${id}-${f.name}`;
           ) : f.type === 'textarea' ? (
             <textarea class="form__input" id={fid(f)} name={f.name} placeholder={f.placeholder} required={f.required} rows="4"></textarea>
           ) : f.type === 'file' ? (
+            <>
             <div class="form__file">
               <input class="form__file-input" type="file" id={fid(f)} name={f.name} accept={f.accept} multiple={(f.maxFiles ?? 1) > 1} data-max-files={f.maxFiles} data-max-mb={f.maxMb} aria-describedby={f.note && `${fid(f)}-note`} />
-              <span class="btn btn--secondary" aria-hidden="true">Choose File</span>
+              <span class="btn btn--secondary" aria-hidden="true" data-file-button>Choose File</span>
               <span class="form__file-name" data-file-name>No file chosen</span>
             </div>
+            <ul class="form__files" data-file-list hidden></ul>
+            <p class="form__file-error" role="alert" data-file-error hidden></p>
+            </>
           ) : f.type === 'money' ? (
             <input class="form__input" type="text" inputmode="decimal" id={fid(f)} name={f.name} placeholder={f.placeholder} required={f.required} autocomplete="off" maxlength="12" data-money data-min={f.min} />
           ) : (
@@ -110,6 +114,13 @@ const fid = (f: Field) => `${id}-${f.name}`;
   .form__file:hover .btn { background: var(--color-blue); color: #fff; }
   .form__file .btn { flex: none; }
   .form__file-name { overflow-wrap: anywhere; }
+  .form__file[hidden], .form__files[hidden], .form__file-error[hidden] { display: none; }
+  .form__files { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .form__file + .form__files { margin-top: 10px; }
+  .form__files :global(li) { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 480px; padding: 6px 6px 6px 12px; border: 1px solid #d1d5db; border-radius: var(--radius); background: #fff; }
+  .form__files :global(span) { min-width: 0; overflow-wrap: anywhere; }
+  .form__files :global(button) { flex: none; min-height: 36px; padding: 4px 12px; border: 0; border-radius: var(--radius); background: none; color: #b91c1c; font: 500 1rem/1 var(--font-body); text-decoration: underline; cursor: pointer; }
+  .form__file-error { margin: 8px 0 0; color: #b91c1c; font-weight: 500; }
   .form__note { margin: 8px 0 0; color: #374151; font-weight: 400; }
   fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
   .form__check { display: inline-flex; align-items: center; gap: 5px; color: #374151; cursor: pointer; }
