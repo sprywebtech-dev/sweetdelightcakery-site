@@ -18,7 +18,7 @@
  *      (once TURNSTILE_HOSTNAMES is set), per-IP rate limit.
  *   2. Validates the email address and the form's required fields.
  *   3. Saves up to two example files (JPG, PNG, GIF, PDF or HEIC, 25 MB each) to the R2 bucket,
- *      exactly as uploaded. The email has a View and a Download link for each.
+ *      in the format sent (forms.ts resizes wide JPG/PNG to 1000px first). The email has a View and a Download link for each.
  *   4. Emails the lead through Brevo's API (FORM_RECIPIENTS secret).
  *   5. Saves every lead to the D1 database "sweetdelightcakery-leads" (table `leads`),
  *      so a lead is never lost even if the email fails.
@@ -348,7 +348,7 @@ async function handleForm(request, env) {
     return respond(false, 'Sorry, your message could not be sent.', 500);
   }
   if (pendingKeys.length) {
-    // Copied above. Files from orders that were never sent stay in pending/ (the bucket has no cleanup rule yet).
+    // Copied above. Files from orders that were never sent stay in pending/ until the bucket rule deletes them after 1 day.
     await env.PHOTOS.delete(pendingKeys).catch((err) => console.error('[forms] Could not delete pending files:', err));
   }
   return respond(true, 'Thank you! Your message has been received.');

@@ -98,16 +98,46 @@ function stampStart(form: HTMLFormElement) {
 
 const FILE_TYPES = /\.(jpe?g|png|gif|pdf|heic)$/i; // keep in step with PHOTO_TYPES in worker/index.js
 
+const MAX_PHOTO_WIDTH = 1000;
+
+/**
+ * Wide JPG and PNG photos are resized to 1000px in the browser, in the same format. GIF (may be animated),
+ * PDF and HEIC (most browsers can't read it) are sent as they are, and so is anything that can't be resized.
+ */
+async function resizePhoto(file: File): Promise<Blob> {
+  if (!/^image\/(jpeg|png)$/.test(file.type)) return file;
+  try {
+    const bitmap = await createImageBitmap(file); // applies the phone's rotation
+    const { width, height } = bitmap;
+    if (width <= MAX_PHOTO_WIDTH) {
+      bitmap.close();
+      return file;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = MAX_PHOTO_WIDTH;
+    canvas.height = Math.max(1, Math.round((height * MAX_PHOTO_WIDTH) / width));
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const small = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, file.type, 0.85));
+    return small && small.type === file.type && small.size < file.size ? small : file;
+  } catch {
+    return file;
+  }
+}
+
 /** Keys of files already uploaded, so trying again after an error doesn't send them twice. */
 const uploaded = new WeakMap<File, string>();
 async function uploadFile(file: File): Promise<string> {
   const known = uploaded.get(file);
   if (known) return known;
+  const photo = await resizePhoto(file);
   let res: Response;
   try {
     res = await fetch('/forms/upload/', {
       method: 'POST',
-      body: file,
+      body: photo,
       headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) },
     });
   } catch {
@@ -177,7 +207,7 @@ async function submit(form: HTMLFormElement) {
     return;
   }
   const body = new FormData(form);
-  // Files go first, one at a time and unchanged; the form then only carries their keys.
+  // Files go first, one at a time (photos resized); the form then only carries their keys.
   for (const input of form.querySelectorAll<HTMLInputElement>('input[type="file"]')) {
     body.delete(input.name);
     for (const file of input.files ?? []) body.append('photo_keys', await uploadFile(file));
