@@ -15,17 +15,21 @@ const turnstileSitekey = (import.meta.env.PUBLIC_TURNSTILE_SITEKEY as string | u
 export type Field = {
   name: string;
   label: string;
-  type?: 'text' | 'email' | 'tel' | 'date' | 'textarea' | 'select' | 'file' | 'consent';
+  type?: 'text' | 'email' | 'tel' | 'date' | 'textarea' | 'select' | 'file' | 'consent' | 'money';
   placeholder?: string;
   required?: boolean;
   /** columns out of 12 on wide screens (default: full width) */
   span?: number;
   options?: string[];
   autocomplete?: string;
+  /** money fields: smallest amount accepted, in dollars */
+  min?: number;
   /** file fields */
   accept?: string;
   maxFiles?: number;
   maxMb?: number;
+  /** help text under the field */
+  note?: string;
   /** consent fields: link shown after the label */
   link?: { label: string; href: string };
 };
@@ -61,13 +65,16 @@ const fid = (f: Field) => `${id}-${f.name}`;
             <textarea class="form__input" id={fid(f)} name={f.name} placeholder={f.placeholder} required={f.required} rows="4"></textarea>
           ) : f.type === 'file' ? (
             <div class="form__file">
-              <input class="form__file-input" type="file" id={fid(f)} name={f.name} accept={f.accept} multiple={(f.maxFiles ?? 1) > 1} data-max-files={f.maxFiles} data-max-mb={f.maxMb} />
+              <input class="form__file-input" type="file" id={fid(f)} name={f.name} accept={f.accept} multiple={(f.maxFiles ?? 1) > 1} data-max-files={f.maxFiles} data-max-mb={f.maxMb} aria-describedby={f.note && `${fid(f)}-note`} />
               <span class="btn btn--secondary" aria-hidden="true">Choose File</span>
               <span class="form__file-name" data-file-name>No file chosen</span>
             </div>
+          ) : f.type === 'money' ? (
+            <input class="form__input" type="text" inputmode="decimal" id={fid(f)} name={f.name} placeholder={f.placeholder} required={f.required} autocomplete="off" maxlength="12" data-money data-min={f.min} />
           ) : (
             <input class="form__input" type={f.type ?? 'text'} id={fid(f)} name={f.name} placeholder={f.placeholder} required={f.required} autocomplete={f.autocomplete} />
           )}
+          {f.note && <p class="form__note" id={`${fid(f)}-note`}>{f.note}</p>}
         </>
       )}
     </div>
@@ -103,6 +110,7 @@ const fid = (f: Field) => `${id}-${f.name}`;
   .form__file:hover .btn { background: var(--color-blue); color: #fff; }
   .form__file .btn { flex: none; }
   .form__file-name { overflow-wrap: anywhere; }
+  .form__note { margin: 8px 0 0; color: #374151; font-weight: 400; }
   fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
   .form__check { display: inline-flex; align-items: center; gap: 5px; color: #374151; cursor: pointer; }
   .form__check input { width: 16px; height: 16px; margin: 0; accent-color: var(--color-blue); }
@@ -112,6 +120,7 @@ const fid = (f: Field) => `${id}-${f.name}`;
   .form :global(.form__submit-icon) { margin: 0 4px; }
   .form :global(.form__message) { grid-column: 1 / -1; padding: 16px; border-radius: var(--radius); font-weight: 400; }
   .form :global(.form__message--success) { background: #d1fae5; color: #047857; }
+  .form :global(.form__message--info) { background: #fff; color: var(--color-ink); }
   .form :global(.form__message--error) { background: #fef2f2; color: #b91c1c; }
   @media (max-width: 767px) { .form { grid-template-columns: 100%; } .form__field { grid-column: auto; } }
 </style>

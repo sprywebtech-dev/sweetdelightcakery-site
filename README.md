@@ -23,6 +23,6 @@ Astro site for sweetdelightcakery.com, hosted on Cloudflare Workers.
 
 ## Order form
 
-`worker/index.js` checks the form, saves up to two photos (25 MB each) to the private R2 bucket
-`sweetdelightcakery-order-photos`, emails the order through Brevo with links to the photos, and saves it to the D1
+`worker/index.js` checks the form, saves up to two files (JPG, PNG, GIF, PDF or HEIC, 25 MB each, unchanged) to the private R2 bucket
+`sweetdelightcakery-order-photos`, emails the order through Brevo with View and Download links, and saves it to the D1
 database `sweetdelightcakery-leads`. Secrets: `BREVO_API_KEY`, `FORM_RECIPIENTS`, and `TURNSTILE_SECRET` at go-live.

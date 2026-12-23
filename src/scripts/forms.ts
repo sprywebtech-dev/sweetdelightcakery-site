@@ -82,7 +82,7 @@ function resetWidget(form: HTMLFormElement) {
   const id = widgets.get(form)?.id;
   if (id !== undefined) tsWindow.turnstile?.reset(id);
 }
-function showMessage(form: HTMLFormElement, text: string, type: 'success' | 'error') {
+function showMessage(form: HTMLFormElement, text: string, type: 'success' | 'error' | 'info') {
   form.querySelector('.form__message')?.remove();
   const node = document.createElement('div');
   node.className = `form__message form__message--${type}`;
@@ -96,31 +96,30 @@ function stampStart(form: HTMLFormElement) {
   if (startedAt) startedAt.value = String(Math.floor(Date.now() / 1000));
 }
 
-const SHRINK_OVER = 3 * 1024 * 1024;
-const MAX_SIDE = 2400;
-/** Resize a large photo to a JPEG at most 2400px on its long side. Files the browser can't read (e.g. HEIC) are sent as they are. */
-async function shrink(file: File): Promise<File> {
-  if (file.size <= SHRINK_OVER) return file;
+const FILE_TYPES = /\.(jpe?g|png|gif|pdf|heic)$/i; // keep in step with PHOTO_TYPES in worker/index.js
+
+/** Keys of files already uploaded, so trying again after an error doesn't send them twice. */
+const uploaded = new WeakMap<File, string>();
+async function uploadFile(file: File): Promise<string> {
+  const known = uploaded.get(file);
+  if (known) return known;
+  let res: Response;
   try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#fff'; // transparent PNGs
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88));
-    if (blob && blob.size < file.size) return new File([blob], 'photo.jpg', { type: 'image/jpeg' });
+    res = await fetch('/forms/upload/', {
+      method: 'POST',
+      body: file,
+      headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) },
+    });
   } catch {
-    // fall through: send the original
+    throw new Error(`"${file.name}" could not be uploaded.`);
   }
-  return file;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.key) throw new Error(data.message || `"${file.name}" could not be uploaded.`);
+  uploaded.set(file, data.key);
+  return data.key;
 }
 
-/** Show the chosen file names and check how many there are and how big they are. */
+/** Show the chosen file names and check how many there are, their type and their size. */
 function initFileInputs(form: HTMLFormElement) {
   form.querySelectorAll<HTMLInputElement>('input[type="file"]').forEach((input) => {
     const label = input.parentElement?.querySelector('[data-file-name]');
@@ -130,13 +129,45 @@ function initFileInputs(form: HTMLFormElement) {
       const maxMb = Number(input.dataset.maxMb) || 25;
       if (label) label.textContent = files.length ? files.map((f) => f.name).join(', ') : 'No file chosen';
       let error = '';
-      if (files.length > maxFiles) error = `Please choose up to ${maxFiles} photos.`;
-      else if (files.some((f) => f.size > maxMb * 1024 * 1024)) error = `Each photo can be up to ${maxMb} MB.`;
+      if (files.length > maxFiles) error = `Please choose up to ${maxFiles} files.`;
+      else if (files.some((f) => !FILE_TYPES.test(f.name))) error = 'Please choose JPG, JPEG, PNG, GIF, PDF or HEIC files only.';
+      else if (files.some((f) => f.size > maxMb * 1024 * 1024)) error = `Each file can be up to ${maxMb} MB.`;
       input.setCustomValidity(error);
       if (error) input.reportValidity();
     };
     input.addEventListener('change', update);
     form.addEventListener('reset', () => setTimeout(update));
+  });
+}
+
+/** "$" plus a number with up to two decimals; everything else is dropped. */
+function maskMoney(text: string): string {
+  const [whole, ...rest] = text.replace(/[^\d.]/g, '').split('.');
+  const amount = whole + (rest.length ? `.${rest.join('').slice(0, 2)}` : '');
+  return amount ? `$${amount}` : '';
+}
+
+/** Money fields: add the "$" while typing, allow only numbers, and check the minimum amount. */
+function initMoneyInputs(form: HTMLFormElement) {
+  form.querySelectorAll<HTMLInputElement>('[data-money]').forEach((input) => {
+    const min = Number(input.dataset.min) || 0;
+    const update = () => {
+      const caret = input.selectionStart ?? input.value.length;
+      const atEnd = caret === input.value.length;
+      const before = maskMoney(input.value.slice(0, caret)).length;
+      const masked = maskMoney(input.value);
+      if (masked !== input.value) {
+        input.value = masked;
+        const pos = atEnd ? masked.length : Math.min(before, masked.length);
+        if (document.activeElement === input) input.setSelectionRange(pos, pos);
+      }
+      const tooLow = masked !== '' && !(Number(masked.slice(1)) >= min);
+      input.setCustomValidity(tooLow ? `Please enter a budget of $${min} or more.` : '');
+    };
+    input.addEventListener('input', update);
+    input.addEventListener('change', update); // autofill
+    form.addEventListener('reset', () => setTimeout(update));
+    update(); // value restored by the browser
   });
 }
 
@@ -146,11 +177,10 @@ async function submit(form: HTMLFormElement) {
     return;
   }
   const body = new FormData(form);
-  // Shrink big phone photos before sending, so the upload is quick on mobile data.
+  // Files go first, one at a time and unchanged; the form then only carries their keys.
   for (const input of form.querySelectorAll<HTMLInputElement>('input[type="file"]')) {
-    if (!input.files?.length) continue;
     body.delete(input.name);
-    for (const file of input.files) body.append(input.name, await shrink(file));
+    for (const file of input.files ?? []) body.append('photo_keys', await uploadFile(file));
   }
   if (usesTurnstile(form)) body.set('cf-turnstile-response', await getToken(form));
   let res: Response;
@@ -169,6 +199,7 @@ function initForms() {
   document.querySelectorAll<HTMLFormElement>('form[data-form-name]').forEach((form) => {
     stampStart(form);
     initFileInputs(form);
+    initMoneyInputs(form);
     const pageUrl = form.querySelector<HTMLInputElement>('[data-page-url]');
     if (pageUrl) pageUrl.value = location.pathname;
     if (usesTurnstile(form) && !import.meta.env.DEV) {
@@ -187,6 +218,9 @@ function initForms() {
       const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
       button?.setAttribute('disabled', '');
       form.setAttribute('aria-busy', 'true');
+      if ([...form.querySelectorAll<HTMLInputElement>('input[type="file"]')].some((i) => i.files?.length)) {
+        showMessage(form, 'Sending your order and files. This can take a minute on a slow connection.', 'info');
+      }
       try {
         await submit(form);
         (window as any).zaraz?.track('generate_lead', { form_name: form.dataset.formName }); // GA4 via Cloudflare Zaraz

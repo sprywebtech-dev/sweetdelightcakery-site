@@ -8,6 +8,8 @@
  * `assets.run_worker_first` in wrangler.jsonc:
  *
  *   /forms/*         →  the form handler
+ *   /forms/upload/   →  receives one customer file at a time and streams it to R2 (pending/...), so big
+ *                       files never have to fit in the Worker's memory; the form then sends the file's key
  *   /order-photos/*  →  photos uploaded with an order (private R2 bucket; the link in the email
  *                       contains a random id, so it cannot be guessed)
  *
@@ -15,7 +17,8 @@
  *   1. Spam checks: honeypot field, minimum fill time, Cloudflare Turnstile
  *      (once TURNSTILE_HOSTNAMES is set), per-IP rate limit.
  *   2. Validates the email address and the form's required fields.
- *   3. Saves up to two example photos (25 MB each) to the R2 bucket.
+ *   3. Saves up to two example files (JPG, PNG, GIF, PDF or HEIC, 25 MB each) to the R2 bucket,
+ *      exactly as uploaded. The email has a View and a Download link for each.
  *   4. Emails the lead through Brevo's API (FORM_RECIPIENTS secret).
  *   5. Saves every lead to the D1 database "sweetdelightcakery-leads" (table `leads`),
  *      so a lead is never lost even if the email fails.
@@ -63,9 +66,13 @@ const REQUIRED = {
   ],
 };
 
+const MIN_BUDGET = 100; // dollars; keep in step with the budget field in src/data/forms.ts
 const MAX_PHOTOS = 2;
 const MAX_PHOTO_BYTES = 25 * 1024 * 1024;
-const PHOTO_TYPES = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', avif: 'image/avif', heic: 'image/heic' };
+// Without JavaScript the files arrive inside the form and must fit in the Worker's memory (128 MB).
+const MAX_INLINE_BYTES = 30 * 1024 * 1024;
+const PENDING_KEY = /^pending\/[0-9a-f-]{36}\.(jpg|png|gif|pdf|heic)$/;
+const PHOTO_TYPES = { jpg: 'image/jpeg', png: 'image/png', gif: 'image/gif', pdf: 'application/pdf', heic: 'image/heic' };
 const MIN_SECONDS = 3; // reject forms completed faster than this
 const RATE_LIMIT = 5; // max leads per IP...
 const RATE_WINDOW = 600; // ...within this many seconds (10 minutes)
@@ -78,7 +85,8 @@ export default {
     if (url.pathname === '/forms/submit/' || url.pathname === '/forms/submit') {
       return handleForm(request, env);
     }
-    const photo = url.pathname.match(/^\/order-photos\/([0-9a-f-]{36}\/photo-\d\.(jpg|png|webp|avif|heic))$/);
+    if (url.pathname === '/forms/upload/') return handleUpload(request, env, url);
+    const photo = url.pathname.match(/^\/order-photos\/([0-9a-f-]{36}\/photo-\d\.(jpg|png|gif|pdf|heic))$/);
     if (photo && env.PHOTOS && (request.method === 'GET' || request.method === 'HEAD')) {
       const object = await env.PHOTOS.get(photo[1]);
       if (object) {
@@ -86,6 +94,8 @@ export default {
           headers: {
             'Content-Type': PHOTO_TYPES[photo[2]],
             'Content-Length': String(object.size),
+            // The email's Download link adds ?download=1: save it under the customer's own file name.
+            'Content-Disposition': `${url.searchParams.has('download') ? 'attachment' : 'inline'}; filename="${object.customMetadata?.name || `cake-photo.${photo[2]}`}"`,
             'Cache-Control': 'private, max-age=3600',
             'X-Content-Type-Options': 'nosniff',
             'X-Robots-Tag': 'noindex, nofollow',
@@ -125,8 +135,8 @@ async function handleForm(request, env) {
     return new Response('Method not allowed.', { status: 405, headers: { Allow: 'POST' } });
   }
 
-  if (Number(request.headers.get('Content-Length')) > MAX_PHOTOS * MAX_PHOTO_BYTES + 1024 * 1024) {
-    return respond(false, 'Your photos are too large. Each one can be up to 25 MB.', 413);
+  if (Number(request.headers.get('Content-Length')) > MAX_INLINE_BYTES) {
+    return respond(false, 'Your files are too large. Please turn on JavaScript, or email your photos to us instead.', 413);
   }
 
   let form;
@@ -190,24 +200,45 @@ async function handleForm(request, env) {
     return respond(false, 'Please enter a valid email address.', 422);
   }
 
+  if (data.budget) {
+    const amount = data.budget.replace(/[$,\s]/g, '');
+    if (!/^\d+(\.\d{0,2})?$/.test(amount) || Number(amount) < MIN_BUDGET) {
+      return respond(false, `Please enter a budget of $${MIN_BUDGET} or more.`, 422);
+    }
+    data.budget = `$${amount.replace(/\.$/, '')}`;
+  }
+
   // --- Photos -> R2 ---------------------------------------------------------
   const files = form.getAll('photos').filter((v) => typeof v !== 'string' && v.size > 0);
-  if (files.length > MAX_PHOTOS) return respond(false, 'Please choose up to two photos.', 422);
+  // Files already sent to /forms/upload/ by the page's script.
+  const pendingKeys = form.getAll('photo_keys').filter((v) => typeof v === 'string' && PENDING_KEY.test(v));
+  if (files.length + pendingKeys.length > MAX_PHOTOS) return respond(false, 'Please choose up to two files.', 422);
   const photos = [];
   for (const file of files) {
-    if (file.size > MAX_PHOTO_BYTES) return respond(false, 'Each photo can be up to 25 MB.', 422);
-    const ext = photoType(new Uint8Array(await file.slice(0, 16).arrayBuffer()));
-    if (!ext) return respond(false, 'Photos must be JPG, PNG, WebP, AVIF or HEIC images.', 422);
-    photos.push({ file, ext });
+    if (file.size > MAX_PHOTO_BYTES) return respond(false, 'Each file can be up to 25 MB.', 422);
+    const ext = photoType(new Uint8Array(await file.slice(0, 64).arrayBuffer()));
+    if (!ext) return respond(false, 'Files must be JPG, JPEG, PNG, GIF, PDF or HEIC.', 422);
+    photos.push({ file, ext, name: safeFileName(file.name, ext) });
   }
+  for (const pendingKey of pendingKeys) photos.push({ pendingKey, ext: pendingKey.split('.').pop() });
   const photoKeys = [];
+  const photoLinks = [];
   let photosFailed = 0;
   const orderId = crypto.randomUUID();
-  for (const [i, { file, ext }] of photos.entries()) {
+  for (const [i, { file, pendingKey, ext, name: ownName }] of photos.entries()) {
     const key = `${orderId}/photo-${i + 1}.${ext}`;
     try {
-      await env.PHOTOS.put(key, file, { httpMetadata: { contentType: PHOTO_TYPES[ext] } });
+      const pending = pendingKey ? await env.PHOTOS.get(pendingKey) : null;
+      if (pendingKey && !pending) throw new Error(`${pendingKey} not found`);
+      const name = ownName || pending?.customMetadata?.name || `cake-photo.${ext}`;
+      await env.PHOTOS.put(key, pending ? pending.body : file, {
+        httpMetadata: { contentType: PHOTO_TYPES[ext] },
+        customMetadata: { name },
+      });
       photoKeys.push(key);
+      const href = `${new URL(request.url).origin}/order-photos/${key}`;
+      // Most browsers can't show HEIC (iPhone) photos, so those only get a Download link.
+      photoLinks.push({ name, view: ext === 'heic' ? '' : href, download: `${href}?download=1` });
     } catch (err) {
       photosFailed++; // the order still goes through; the email says a photo is missing
       console.error('[forms] Could not save photo to R2:', err);
@@ -228,16 +259,17 @@ async function handleForm(request, env) {
     .filter(([key]) => key !== 'page_url' && data[key])
     .map(([key, label]) => ({ label, text: data[key] }));
 
-  const photoUrls = photoKeys.map((key) => `${origin}/order-photos/${key}`);
   const photoNote = photosFailed
-    ? `Note: ${photosFailed} photo(s) could not be saved. Please ask the customer to email them.`
+    ? `Note: ${photosFailed} file(s) could not be saved. Please ask the customer to email them.`
     : '';
 
   const textBody = [
     `The below information was submitted through the ${formName}, at ${pageLabel} (${pageHref}).`,
     '',
     ...rows.map((r) => `${r.label}:\n${r.text}\n`),
-    ...photoUrls.map((u, i) => `Example Photo ${i + 1}:\n${u}\n`),
+    ...photoLinks.map(
+      (p, i) => `Example File ${i + 1} (${p.name}):\n${p.view ? `View: ${p.view}\n` : ''}Download: ${p.download}\n`,
+    ),
     ...(photoNote ? [`${photoNote}\n`] : []),
     `Submitted From Page:\n${pageLabel} (${pageHref})\n`,
     `Submitted: ${submitted}`,
@@ -252,8 +284,17 @@ async function handleForm(request, env) {
     `<p>The below information was submitted through the ${escapeHtml(formName)}, at ${link}.</p>` +
     `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;border-collapse:collapse;">` +
     rows.map((r) => htmlRow(r.label, escapeHtml(r.text).replace(/\n/g, '<br>'))).join('') +
-    photoUrls.map((u, i) => htmlRow(`Example Photo ${i + 1}`, `<a href="${escapeHtml(u)}">View photo ${i + 1}</a>`)).join('') +
-    (photoNote ? htmlRow('Photos', escapeHtml(photoNote)) : '') +
+    photoLinks
+      .map((p, i) =>
+        htmlRow(
+          `Example File ${i + 1}`,
+          `${escapeHtml(p.name)}<br>` +
+            (p.view ? `<a href="${escapeHtml(p.view)}">View</a> &nbsp;|&nbsp; ` : '') +
+            `<a href="${escapeHtml(p.download)}">Download</a>`,
+        ),
+      )
+      .join('') +
+    (photoNote ? htmlRow('Files', escapeHtml(photoNote)) : '') +
     htmlRow('Submitted From Page', link) +
     `</table>` +
     `<p style="font-size:13px;color:#777;">Submitted: ${escapeHtml(submitted)}<br>IP Address: ${escapeHtml(ip)}</p>` +
@@ -306,7 +347,93 @@ async function handleForm(request, env) {
     console.error('[forms] Could not email or store a submission from', ip);
     return respond(false, 'Sorry, your message could not be sent.', 500);
   }
+  if (pendingKeys.length) {
+    // Copied above. Files from orders that were never sent stay in pending/ (the bucket has no cleanup rule yet).
+    await env.PHOTOS.delete(pendingKeys).catch((err) => console.error('[forms] Could not delete pending files:', err));
+  }
   return respond(true, 'Thank you! Your message has been received.');
+}
+
+/**
+ * POST /forms/upload/: one file as the raw request body, its name in X-File-Name (URI-encoded).
+ * Checks size and real file type, then streams it to R2. Replies { ok, key }.
+ */
+async function handleUpload(request, env, url) {
+  const reply = (status, body) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
+  if (request.method !== 'POST') return new Response('Method not allowed.', { status: 405, headers: { Allow: 'POST' } });
+  if (request.headers.get('Origin') !== url.origin) return reply(403, { ok: false, message: 'Not allowed.' });
+
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  if (env.UPLOAD_LIMIT && !(await env.UPLOAD_LIMIT.limit({ key: ip })).success) {
+    return reply(429, { ok: false, message: 'Too many uploads. Please wait a minute.' });
+  }
+  const size = Number(request.headers.get('Content-Length'));
+  if (!size || !request.body) return reply(411, { ok: false, message: 'The file could not be read.' });
+  if (size > MAX_PHOTO_BYTES) return reply(413, { ok: false, message: 'Each file can be up to 25 MB.' });
+
+  // Read just enough to recognise the file type, then stream everything on to R2.
+  const reader = request.body.getReader();
+  const first = [];
+  let have = 0;
+  while (have < Math.min(64, size)) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    first.push(value);
+    have += value.length;
+  }
+  const head = new Uint8Array(64);
+  let at = 0;
+  for (const chunk of first) {
+    const part = chunk.subarray(0, 64 - at);
+    head.set(part, at);
+    at += part.length;
+  }
+  const ext = photoType(head);
+  if (!ext) {
+    await reader.cancel();
+    return reply(422, { ok: false, message: 'Files must be JPG, JPEG, PNG, GIF, PDF or HEIC.' });
+  }
+
+  let rawName = '';
+  try {
+    rawName = decodeURIComponent(request.headers.get('X-File-Name') || '');
+  } catch {
+    // keep the default name
+  }
+  const key = `pending/${crypto.randomUUID()}.${ext}`;
+  const { readable, writable } = new FixedLengthStream(size);
+  const pump = async () => {
+    const writer = writable.getWriter();
+    try {
+      for (const chunk of first) await writer.write(chunk);
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        await writer.write(value);
+      }
+      await writer.close();
+    } catch (err) {
+      await writer.abort(err).catch(() => {});
+      throw err;
+    }
+  };
+  try {
+    await Promise.all([
+      env.PHOTOS.put(key, readable, {
+        httpMetadata: { contentType: PHOTO_TYPES[ext] },
+        customMetadata: { name: safeFileName(rawName, ext) },
+      }),
+      pump(),
+    ]);
+  } catch (err) {
+    console.error('[forms] Upload failed:', err);
+    return reply(500, { ok: false, message: 'The file could not be uploaded.' });
+  }
+  return reply(200, { ok: true, key });
 }
 
 /** Send the lead email (HTML + plain-text copy) with Brevo's transactional API. */
@@ -346,16 +473,24 @@ function clean(value, max = 5000) {
   return value.replace(/[^\P{Cc}\n\t]/gu, '').trim().slice(0, max);
 }
 
-/** File extension from the first bytes of an image, or '' if it is not an accepted type. */
+/** The customer's file name, limited to safe characters, with the extension that matches the real file type. */
+function safeFileName(name, ext) {
+  const dot = name.lastIndexOf('.');
+  const base = (dot > 0 ? name.slice(0, dot) : name).replace(/[^A-Za-z0-9 _()-]+/g, '-').replace(/^[-\s]+|[-\s]+$/g, '').slice(0, 80);
+  const given = name.slice(dot + 1).toLowerCase();
+  return `${base || 'cake-photo'}.${ext === 'jpg' && given === 'jpeg' ? 'jpeg' : ext}`;
+}
+
+/** File extension from the first bytes of the file, or '' if it is not an accepted type. */
 function photoType(b) {
   const text = String.fromCharCode(...b);
   if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
   if (text.startsWith('\x89PNG\r\n')) return 'png';
-  if (text.startsWith('RIFF') && text.slice(8, 12) === 'WEBP') return 'webp';
+  if (text.startsWith('GIF87a') || text.startsWith('GIF89a')) return 'gif';
+  if (text.startsWith('%PDF-')) return 'pdf';
   if (text.slice(4, 8) === 'ftyp') {
-    const brand = text.slice(8, 12);
-    if (brand === 'avif' || brand === 'avis') return 'avif';
-    if (/^(heic|heix|hevc|hevx|heim|heis|mif1|msf1)$/.test(brand)) return 'heic';
+    // HEIC and AVIF share a container; "mif1" alone can be either, so look at the listed brands too.
+    if (/^(heic|heix|hevc|hevx|heim|heis|mif1|msf1)$/.test(text.slice(8, 12)) && !/avi[fs]/.test(text)) return 'heic';
   }
   return '';
 }

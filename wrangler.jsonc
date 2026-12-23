@@ -32,5 +32,7 @@
   ],
   // Private bucket for photos uploaded with the order form (viewed through /order-photos/ links in the email)
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "sweetdelightcakery-order-photos" }],
+  // At most 10 file uploads a minute per visitor
+  "ratelimits": [{ "name": "UPLOAD_LIMIT", "namespace_id": "5701", "simple": { "limit": 10, "period": 60 } }],
   "observability": { "enabled": true }
 }
