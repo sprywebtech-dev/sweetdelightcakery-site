@@ -9,10 +9,10 @@
  * to GA4 from its edge. Set up at go-live in the dashboard: sweetdelightcakery.com →
  * Web Tag Management (formerly Zaraz) → Tag Setup tab → scroll down to the tool
  * list → Google Analytics 4 → Measurement ID, actions Pageviews + Events.
- * Settings → Auto-inject script must be OFF: auto-injection does not reach pages
- * served from Worker static assets, so the script below loads Zaraz itself, and
- * only on the real domain (/cdn-cgi/zaraz/ does not exist on workers.dev or
- * localhost, which also keeps review traffic out of GA4).
+ * Settings → Auto-inject script must be OFF. Cloudflare turns it ON by default for every new domain, and then
+ * adds its own copy of Zaraz next to the one below. The script below checks for that copy and skips itself.
+ * It runs only on the real domain (/cdn-cgi/zaraz/ does not exist on workers.dev or localhost, which also
+ * keeps review traffic out of GA4).
  * Forms send "generate_lead" with zaraz.track() (src/scripts/forms.ts).
  *
  * Verification tags (collected at kickoff; leave a value empty ('') to turn it off):
@@ -29,9 +29,13 @@ const DOMAIN = 'sweetdelightcakery.com';
 {BING_VERIFICATION && <meta name="msvalidate.01" content={BING_VERIFICATION} />}
 <script is:inline define:vars={{ DOMAIN }}>
   if (location.hostname === DOMAIN || location.hostname === 'www.' + DOMAIN) {
-    const z = document.createElement('script');
-    z.src = '/cdn-cgi/zaraz/i.js';
-    z.referrerPolicy = 'origin';
-    document.head.appendChild(z);
+    // Wait for the whole page: if Cloudflare injected Zaraz itself (Auto-inject on), don't load it twice.
+    document.addEventListener('DOMContentLoaded', () => {
+      if (window.zaraz) return;
+      const z = document.createElement('script');
+      z.src = '/cdn-cgi/zaraz/i.js';
+      z.referrerPolicy = 'origin';
+      document.head.appendChild(z);
+    });
   }
 </script>
